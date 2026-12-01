@@ -20,6 +20,14 @@ use Wezlo\FilamentApproval\Notifications\ApprovalRequestedNotification;
 
 class ApprovalEngine
 {
+    /** @var (\Closure(Model, \Wezlo\FilamentApproval\Models\ApprovalStep): bool)|null */
+    protected static ?\Closure $skipStepsUsing = null;
+
+    public static function skipStepsUsing(?\Closure $callback): void
+    {
+        static::$skipStepsUsing = $callback;
+    }
+
     public function submit(Model $approvable, ?ApprovalFlow $flow = null, string|int|null $submittedBy = null, ?string $comment = null): Approval
     {
         $flow ??= ApprovalFlow::forModel($approvable)->firstOrFail();
@@ -36,14 +44,15 @@ class ApprovalEngine
             ]);
 
             foreach ($flow->steps as $step) {
-                $approverIds = $step->resolveApproverIds($approvable);
+                $skip = static::$skipStepsUsing && (static::$skipStepsUsing)($approvable, $step);
+                $approverIds = $skip ? [] : $step->resolveApproverIds($approvable);
 
                 ApprovalStepInstance::create([
                     'approval_id' => $approval->id,
                     'approval_step_id' => $step->id,
                     'order' => $step->order,
                     'type' => $step->type,
-                    'status' => StepInstanceStatus::Pending,
+                    'status' => $skip ? StepInstanceStatus::Skipped : StepInstanceStatus::Pending,
                     'required_approvals' => $step->required_approvals,
                     'assigned_approver_ids' => $approverIds,
                 ]);
